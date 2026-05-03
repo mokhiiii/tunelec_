@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Backoffice - Questions</title>
+	<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-50">
+	<div class="max-w-4xl mx-auto p-6">
+		<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+			<div>
+				<h1 class="text-2xl font-semibold text-slate-800">Backoffice Questions</h1>
+				<p class="text-sm text-slate-600">Modifiez les questions pour le site et le fichier template.xlsx.</p>
+			</div>
+			<a href="index.html" class="text-blue-700 hover:text-blue-900 text-sm">Retour au questionnaire</a>
+		</div>
+
+		<div class="bg-white rounded-xl shadow p-5">
+			<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+				<div id="status" class="text-sm text-slate-600"></div>
+				<div class="flex gap-2">
+					<button id="add-btn" class="px-3 py-2 rounded-md bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm">Ajouter</button>
+					<button id="reload-btn" class="px-3 py-2 rounded-md bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm">Recharger</button>
+					<button id="save-btn" class="px-3 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-sm">Enregistrer</button>
+				</div>
+			</div>
+
+			<div id="questions-list" class="space-y-3"></div>
+		</div>
+	</div>
+
+	<script>
+		const API_BASE = window.TUNELEC_API_BASE || '';
+		function apiUrl(path) {
+			if (!API_BASE) return path;
+			const base = API_BASE.replace(/\/$/, '');
+			const cleanPath = path.replace(/^\//, '');
+			return `${base}/${cleanPath}`;
+		}
+
+		const statusEl = document.getElementById('status');
+		const listEl = document.getElementById('questions-list');
+
+		function setStatus(message, isError = false) {
+			statusEl.textContent = message;
+			statusEl.className = `text-sm ${isError ? 'text-red-600' : 'text-slate-600'}`;
+		}
+
+		function buildRow(index, text) {
+			const row = document.createElement('div');
+			row.className = 'flex items-start gap-3';
+
+			const badge = document.createElement('div');
+			badge.className = 'mt-2 w-8 text-right text-sm text-slate-500';
+			badge.textContent = `${index + 1}.`;
+
+			const input = document.createElement('textarea');
+			input.className = 'flex-1 border rounded-md p-2 text-sm min-h-[44px]';
+			input.placeholder = 'Texte de la question...';
+			input.value = text || '';
+
+			const removeBtn = document.createElement('button');
+			removeBtn.className = 'px-2 py-1 rounded-md bg-red-100 hover:bg-red-200 text-red-700 text-sm';
+			removeBtn.textContent = 'Supprimer';
+			removeBtn.addEventListener('click', () => {
+				row.remove();
+				refreshIndexes();
+			});
+
+			row.appendChild(badge);
+			row.appendChild(input);
+			row.appendChild(removeBtn);
+
+			return row;
+		}
+
+		function refreshIndexes() {
+			const rows = Array.from(listEl.children);
+			rows.forEach((row, i) => {
+				const badge = row.querySelector('div');
+				if (badge) badge.textContent = `${i + 1}.`;
+			});
+		}
+
+		function getQuestionsFromUI() {
+			const rows = Array.from(listEl.children);
+			return rows
+				.map(row => row.querySelector('textarea'))
+				.filter(Boolean)
+				.map(input => input.value.trim())
+				.filter(text => text !== '');
+		}
+
+		function renderQuestions(texts) {
+			listEl.innerHTML = '';
+			texts.forEach((text, i) => listEl.appendChild(buildRow(i, text)));
+			if (texts.length === 0) {
+				listEl.appendChild(buildRow(0, ''));
+			}
+		}
+
+		async function loadQuestions() {
+			setStatus('Chargement...');
+			try {
+				const response = await fetch(apiUrl('questions_api.php'));
+				const data = await response.json();
+				if (!data.success) throw new Error(data.error || 'Erreur de chargement');
+				const texts = (data.questions || []).map(q => q.question).filter(Boolean);
+				renderQuestions(texts);
+				setStatus('Questions chargées.');
+			} catch (err) {
+				renderQuestions([]);
+				setStatus(`Erreur: ${err.message}`, true);
+			}
+		}
+
+		async function saveQuestions() {
+			const texts = getQuestionsFromUI();
+			if (texts.length === 0) {
+				setStatus('Ajoutez au moins une question avant d\'enregistrer.', true);
+				return;
+			}
+
+			setStatus('Enregistrement en cours...');
+			try {
+				const response = await fetch(apiUrl('questions_api.php'), {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ questions: texts.map(q => ({ question: q })) })
+				});
+				const data = await response.json();
+				if (!data.success) throw new Error(data.error || 'Erreur d\'enregistrement');
+				setStatus('Enregistré. Les questions du site et du fichier Excel sont à jour.');
+			} catch (err) {
+				setStatus(`Erreur: ${err.message}`, true);
+			}
+		}
+
+		document.getElementById('add-btn').addEventListener('click', () => {
+			const row = buildRow(listEl.children.length, '');
+			listEl.appendChild(row);
+			refreshIndexes();
+		});
+
+		document.getElementById('reload-btn').addEventListener('click', loadQuestions);
+		document.getElementById('save-btn').addEventListener('click', saveQuestions);
+
+		loadQuestions();
+	</script>
+</body>
+</html>
